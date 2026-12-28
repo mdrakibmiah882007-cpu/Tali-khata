@@ -1,0 +1,93 @@
+{
+  "entities": {
+    "BusinessProfile": {
+      "title": "BusinessProfile",
+      "description": "Shopkeeper business profile and app display preferences.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "businessName": { "type": "string", "description": "Shop or business name (1-60 chars)." },
+        "ownerName": { "type": "string", "description": "Optional owner name (0-60 chars)." },
+        "phone": { "type": "string", "description": "Optional contact phone (0-20 chars)." },
+        "address": { "type": "string", "description": "Optional shop address (0-150 chars)." },
+        "openingCash": { "type": "number", "description": "Initial cashbox balance (>= 0)." },
+        "reminderTemplate": { "type": "string", "description": "Optional due reminder message template." },
+        "useBengaliDigits": { "type": "boolean", "description": "Whether amounts display in Bengali digits." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set on creation via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp updated on writes via FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "businessName", "openingCash", "useBengaliDigits", "createdAt", "updatedAt"]
+    },
+    "Party": {
+      "title": "Party",
+      "description": "Customer or supplier ledger account tracked in Tali Khata.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "name": { "type": "string", "description": "Customer or supplier name (1-80 chars)." },
+        "phone": { "type": "string", "description": "Optional phone number (0-20 chars)." },
+        "address": { "type": "string", "description": "Optional address (0-150 chars)." },
+        "partyType": { "type": "string", "enum": ["CUSTOMER", "SUPPLIER"], "description": "Account type." },
+        "note": { "type": "string", "description": "Optional note (0-200 chars)." },
+        "balance": { "type": "number", "description": "Positive = receivable (পাবো), negative = payable (দেবো)." },
+        "transactionCount": { "type": "integer", "description": "Count of ledger transactions for this party." },
+        "lastTransactionAt": { "type": "string", "format": "date-time", "description": "Optional server timestamp of last transaction." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set on creation." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp updated on writes." }
+      },
+      "required": ["userId", "name", "partyType", "balance", "transactionCount", "createdAt", "updatedAt"]
+    },
+    "LedgerTransaction": {
+      "title": "LedgerTransaction",
+      "description": "Individual credit (GIVEN) or payment (RECEIVED) entry for a party.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "partyId": { "type": "string", "description": "Referenced party document ID." },
+        "partyName": { "type": "string", "description": "Denormalized party name." },
+        "partyType": { "type": "string", "enum": ["CUSTOMER", "SUPPLIER"], "description": "Denormalized party type." },
+        "direction": { "type": "string", "enum": ["GIVEN", "RECEIVED"], "description": "GIVEN (দিলাম) increases balance; RECEIVED (পেলাম) decreases balance." },
+        "amount": { "type": "number", "description": "Positive transaction amount." },
+        "note": { "type": "string", "description": "Optional item or payment details (0-200 chars)." },
+        "entryDateMillis": { "type": "integer", "description": "Transaction effective date in epoch millis." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set on creation." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp updated on writes." }
+      },
+      "required": ["userId", "partyId", "partyName", "partyType", "direction", "amount", "entryDateMillis", "createdAt", "updatedAt"]
+    },
+    "CashEntry": {
+      "title": "CashEntry",
+      "description": "Daily cashbox income or expense entry.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "cashType": { "type": "string", "enum": ["CASH_IN", "CASH_OUT"], "description": "Cash inflow or outflow." },
+        "amount": { "type": "number", "description": "Positive cash amount." },
+        "category": { "type": "string", "description": "Category label (1-40 chars)." },
+        "note": { "type": "string", "description": "Optional details (0-200 chars)." },
+        "entryDateMillis": { "type": "integer", "description": "Effective cash entry date in epoch millis." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set on creation." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp updated on writes." }
+      },
+      "required": ["userId", "cashType", "amount", "category", "entryDateMillis", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/BusinessProfile" },
+      "description": "Per-user business profile and preferences."
+    },
+    "/users/{userId}/parties/{partyId}": {
+      "schema": { "$ref": "#/entities/Party" },
+      "description": "Per-user customer and supplier accounts."
+    },
+    "/users/{userId}/transactions/{transactionId}": {
+      "schema": { "$ref": "#/entities/LedgerTransaction" },
+      "description": "Per-user debit/credit ledger entries."
+    },
+    "/users/{userId}/cash_entries/{entryId}": {
+      "schema": { "$ref": "#/entities/CashEntry" },
+      "description": "Per-user cashbox inflow/outflow entries."
+    }
+  }
+}

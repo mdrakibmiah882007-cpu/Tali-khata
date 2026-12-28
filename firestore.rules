@@ -1,0 +1,191 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- GLOBAL HARDENED HELPERS ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isValidOptionalString(data, field, maxLen) {
+      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isValidAmount(val, maxVal) {
+      return (val is int || val is float) && val > 0 && val <= maxVal;
+    }
+
+    function isValidSignedBalance(val) {
+      return (val is int || val is float) && val >= -1000000000 && val <= 1000000000;
+    }
+
+    // --- VALIDATION BLUEPRINTS ---
+    function isValidBusinessProfile(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.businessName is string && data.businessName.size() >= 1 && data.businessName.size() <= 60 &&
+        isValidOptionalString(data, 'ownerName', 60) &&
+        isValidOptionalString(data, 'phone', 20) &&
+        isValidOptionalString(data, 'address', 150) &&
+        (data.openingCash is int || data.openingCash is float) &&
+        data.openingCash >= 0 && data.openingCash <= 1000000000 &&
+        isValidOptionalString(data, 'reminderTemplate', 300) &&
+        data.useBengaliDigits is bool &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidParty(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
+        isValidOptionalString(data, 'phone', 20) &&
+        isValidOptionalString(data, 'address', 150) &&
+        data.partyType in ['CUSTOMER', 'SUPPLIER'] &&
+        isValidOptionalString(data, 'note', 200) &&
+        isValidSignedBalance(data.balance) &&
+        data.transactionCount is int && data.transactionCount >= 0 && data.transactionCount <= 10000000 &&
+        (!('lastTransactionAt' in data) || isValidTimestamp(data.lastTransactionAt)) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidLedgerTransaction(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        isValidId(data.partyId) &&
+        data.partyName is string && data.partyName.size() >= 1 && data.partyName.size() <= 80 &&
+        data.partyType in ['CUSTOMER', 'SUPPLIER'] &&
+        data.direction in ['GIVEN', 'RECEIVED'] &&
+        isValidAmount(data.amount, 100000000) &&
+        isValidOptionalString(data, 'note', 200) &&
+        data.entryDateMillis is int && data.entryDateMillis >= 0 && data.entryDateMillis <= 4102444800000 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidCashEntry(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.cashType in ['CASH_IN', 'CASH_OUT'] &&
+        isValidAmount(data.amount, 100000000) &&
+        data.category is string && data.category.size() >= 1 && data.category.size() <= 40 &&
+        isValidOptionalString(data, 'note', 200) &&
+        data.entryDateMillis is int && data.entryDateMillis >= 0 && data.entryDateMillis <= 4102444800000 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    // --- USER BUSINESS PROFILE ---
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+
+      allow create: if isOwner(userId) &&
+        isValidId(userId) &&
+        incoming().keys().hasAll(['userId', 'businessName', 'openingCash', 'useBengaliDigits', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'businessName', 'ownerName', 'phone', 'address', 'openingCash', 'reminderTemplate', 'useBengaliDigits', 'createdAt', 'updatedAt']) &&
+        isValidBusinessProfile(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+        isValidId(userId) &&
+        isValidBusinessProfile(incoming(), userId) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['businessName', 'ownerName', 'phone', 'address', 'openingCash', 'reminderTemplate', 'useBengaliDigits', 'updatedAt']);
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      // --- PARTIES (CUSTOMERS & SUPPLIERS) ---
+      match /parties/{partyId} {
+        allow get: if isOwner(userId) && isValidId(partyId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+          isValidId(partyId) &&
+          incoming().keys().hasAll(['userId', 'name', 'partyType', 'balance', 'transactionCount', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'name', 'phone', 'address', 'partyType', 'note', 'balance', 'transactionCount', 'lastTransactionAt', 'createdAt', 'updatedAt']) &&
+          isValidParty(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+          isValidId(partyId) &&
+          isValidParty(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['name', 'phone', 'address', 'partyType', 'note', 'updatedAt']) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'transactionCount', 'lastTransactionAt', 'updatedAt']) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'transactionCount', 'updatedAt'])
+          );
+
+        allow delete: if isOwner(userId) && isValidId(partyId);
+      }
+
+      // --- LEDGER TRANSACTIONS ---
+      match /transactions/{transactionId} {
+        allow get: if isOwner(userId) && isValidId(transactionId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+          isValidId(transactionId) &&
+          incoming().keys().hasAll(['userId', 'partyId', 'partyName', 'partyType', 'direction', 'amount', 'entryDateMillis', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'partyId', 'partyName', 'partyType', 'direction', 'amount', 'note', 'entryDateMillis', 'createdAt', 'updatedAt']) &&
+          isValidLedgerTransaction(incoming(), userId) &&
+          exists(/databases/$(database)/documents/users/$(userId)/parties/$(incoming().partyId));
+
+        allow update: if isOwner(userId) &&
+          isValidId(transactionId) &&
+          isValidLedgerTransaction(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().partyId == existing().partyId &&
+          incoming().partyType == existing().partyType &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['partyName', 'direction', 'amount', 'note', 'entryDateMillis', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(transactionId);
+      }
+
+      // --- DAILY CASHBOX ENTRIES ---
+      match /cash_entries/{entryId} {
+        allow get: if isOwner(userId) && isValidId(entryId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+          isValidId(entryId) &&
+          incoming().keys().hasAll(['userId', 'cashType', 'amount', 'category', 'entryDateMillis', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'cashType', 'amount', 'category', 'note', 'entryDateMillis', 'createdAt', 'updatedAt']) &&
+          isValidCashEntry(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+          isValidId(entryId) &&
+          isValidCashEntry(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['cashType', 'amount', 'category', 'note', 'entryDateMillis', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(entryId);
+      }
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "তালি খাতা",
+  "description": "দোকান ও ব্যবসার দৈনিক হিসাব, বাকি-জমা ও ক্যাশবক্স পরিচালনার ডিজিটাল খাতা।",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
